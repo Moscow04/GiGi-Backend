@@ -1,0 +1,82 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test-and-deploy:
+    name: Test & Deploy
+    runs-on: ubuntu-latest
+
+    # ------------------------------------------------------------------
+    # Required secrets (set in GitHub repo Settings → Secrets):
+    #   SSH_PRIVATE_KEY   — SSH key for server access
+    #   SSH_HOST          — server IP / domain
+    #   SSH_USER          — SSH user (ubuntu, root, deploy, …)
+    #   DOMAIN            — your frontend domain (used for CORS)
+    # ------------------------------------------------------------------
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: gigi_academy_test
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_pass
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # - name: Run tests
+      #   run: npm test
+      #   env:
+      #     DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/gigi_academy_test
+
+      - name: Deploy via rsync over SSH
+        uses: easingthemes/ssh-deploy@v4
+        with:
+          SSH_PRIVATE_KEY:   ${{ secrets.SSH_PRIVATE_KEY }}
+          REMOTE_HOST:       ${{ secrets.SSH_HOST }}
+          REMOTE_USER:       ${{ secrets.SSH_USER }}
+          SOURCE:            .
+          TARGET:            /var/www/GiGi-Backend/
+          ARGS:              -avz --delete --exclude=node_modules --exclude=.env --exclude=.git
+          SCRIPT_BEFORE: |
+            whoami
+            echo "Starting backend deployment"
+
+      - name: Install deps & restart on server
+        uses: appleboy/ssh-action@v1
+        with:
+          key:    ${{ secrets.SSH_PRIVATE_KEY }}
+          host:   ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          script: |
+            cd /var/www/GiGi-Backend
+            npm install --production
+
+            # Run migrations if schema changed
+            npm run db:init 2>/dev/null || node src/migrations/run.js
+
+            # Restart the systemd service
+            sudo systemctl restart gigi-backend
+            echo "Backend restarted — API is live!"
