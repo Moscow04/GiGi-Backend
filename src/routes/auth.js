@@ -1,6 +1,12 @@
 import { Router } from 'express'
 import { body } from 'express-validator'
-import { register, login, getMe } from '../controllers/authController.js'
+import {
+  register,
+  login,
+  getMe,
+  verifyEmail,
+  resendVerification,
+} from '../controllers/authController.js'
 import auth from '../middleware/auth.js'
 import validate from '../middleware/validate.js'
 
@@ -25,6 +31,15 @@ router.post(
   ],
   validate,
   login
+)
+
+router.get('/verify-email/:token', verifyEmail)
+
+router.post(
+  '/resend-verification',
+  [body('email').isEmail().withMessage('Valid email is required')],
+  validate,
+  resendVerification
 )
 
 router.get('/me', auth, getMe)
